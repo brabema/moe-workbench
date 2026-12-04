@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoE Atlas · expert panel demo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="chat-experts.css">
+</head>
+<body class="chat-page">
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>MoE Atlas · Expert panel demo</h1><p class="sub">The chat's live expert display, fed with synthetic routing events</p></div></div>
+  <nav aria-label="Pages"><a class="nav-link" href="chat.html">← Back to the chat</a></nav>
+</header>
+<main class="chat-main demo-main" id="main">
+  <p class="note warn" role="note"><strong>Synthetic data.</strong> No model runs on this page: a small random router
+    produces the events, in the format of <code>docs/chat-expert-events.md</code>, so the panel can be tried before an
+    engine that reports routing is connected. Column B pretends that half of the experts were pruned.</p>
+  <div class="tool-row">
+    <button id="replay" type="button" class="primary">Replay</button>
+    <button id="pause" type="button">Pause</button>
+    <label for="speed">Speed</label>
+    <select id="speed"><option value="4">4 tokens/s</option><option value="10" selected>10 tokens/s</option><option value="40">40 tokens/s</option></select>
+    <span id="demo-status" class="muted small" role="status"></span>
+  </div>
+  <section id="columns" class="columns two" aria-label="Demo answers"></section>
+</main>
+<script src="chat-experts.js"></script>
+<script src="chat-experts-demo.js"></script>
+</body>
+</html>

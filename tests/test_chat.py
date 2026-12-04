@@ -916,6 +916,37 @@ class HttpTests(_ChatCase):
         self.assertEqual((done["finish"], done["tokens"], done["n_ctx"]), ("stop", len(ECHO_WORDS("two", 4)), 4096))
         self.assertEqual(self.requests()[-1]["messages"], payload["messages"])
 
+    def test_expert_routing_is_checked_and_forwarded(self):
+        self.load()
+        status, s = self.get("/api/chat/status")
+        self.assertIsNone(s["servers"][0]["routing"], "unknown before the first answer")
+        status, ctype, lines = self.stream(self.msg("plain"))
+        self.assertEqual(status, 200)
+        self.assertIsNone(lines[-1]["done"]["experts"])
+        self.assertFalse(any(k in x for x in lines for k in ("experts_meta", "route", "route_sum", "route_note")))
+        self.assertIs(self.get("/api/chat/status")[1]["servers"][0]["routing"], False)
+
+        status, ctype, lines = self.stream(self.msg("ROUTED"))
+        self.assertEqual(status, 200)
+        kinds = [next(iter(x)) for x in lines]
+        self.assertLess(kinds.index("experts_meta"), kinds.index("route"))
+        meta = lines[kinds.index("experts_meta")]["experts_meta"]
+        self.assertEqual(meta, {"format": "moeatlas-route/1", "n_experts": 8, "top_k": 2, "layers": [1, 2],
+                                "weights": True, "removed": {"2": [7]}, "source": "fake-router/1"})
+        routes = [x["route"] for x in lines if "route" in x]
+        pieces = [x["delta"] for x in lines if "delta" in x]
+        self.assertEqual([r["t"] for r in routes], pieces, "one route per answer piece, with its text")
+        self.assertEqual([r["i"] for r in routes], list(range(len(pieces))))
+        self.assertEqual(routes[1]["e"], [[1, 2], [3, 4]])
+        self.assertEqual(routes[1]["w"], [[0.6, 0.4], [0.5, 0.5]])
+        sums = [x["route_sum"] for x in lines if "route_sum" in x]
+        self.assertEqual([x["phase"] for x in sums], ["prompt"])
+        self.assertEqual(sum(1 for k in kinds if k == "route_note"), 1, "the malformed route gives one note")
+        done = lines[-1]["done"]
+        self.assertEqual(done["experts"], {"tokens": len(pieces), "prompt_tokens": sums[0]["tokens"],
+                                           "dropped": 1, "source": "fake-router/1"})
+        self.assertIs(self.get("/api/chat/status")[1]["servers"][0]["routing"], True)
+
     def test_send_validation_and_not_loaded(self):
         status, _, body = self.stream(self.msg("hi"))
         self.assertEqual((status, body["code"]), (409, "not_loaded"))

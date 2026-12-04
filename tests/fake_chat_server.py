@@ -27,6 +27,9 @@ The answer depends on markers in the last user message:
     FILL         the answer fills the context: finish_reason "length", prompt_n + predicted_n = n_ctx
     CRASH        one piece, then the process exits
     THINKANYWAY  reasoning_content even when enable_thinking is false
+    ROUTED       expert-routing events (docs/chat-expert-events.md): experts_meta + a prompt
+                 route_sum in a chunk of their own, one route per answer piece, and one malformed
+                 route (dropped by the app with a route_note)
 
 Otherwise: reasoning_content pieces first when chat_template_kwargs.enable_thinking is true, then
 "Echo: <last user message> [turns=<number of messages>]" word by word.
@@ -168,7 +171,19 @@ class H(BaseHTTPRequestHandler):
         max_tokens = body.get("max_tokens")
         if isinstance(max_tokens, int) and len(words) > max_tokens:
             words, finish = words[:max_tokens], "length"
-        events += [self.chunk({"content": w if i == 0 else " " + w}) for i, w in enumerate(words)]
+        if "ROUTED" in last:
+            events.append({"moeatlas": {
+                "experts_meta": {"format": "moeatlas-route/1", "n_experts": 8, "top_k": 2, "layers": [1, 2],
+                                 "weights": True, "removed": {"2": [7]}, "source": "fake-router/1"},
+                "route_sum": {"phase": "prompt", "tokens": prompt_n, "c": [[[0, prompt_n]], [[1, prompt_n]]]}}})
+            for i, w in enumerate(words):
+                piece = w if i == 0 else " " + w
+                events.append(self.chunk({"content": piece}, moeatlas={"route": {
+                    "i": i, "phase": "gen", "t": piece, "e": [[i % 7, (i + 1) % 7], [(i + 2) % 7, (i + 3) % 7]],
+                    "w": [[0.6, 0.4], [0.5, 0.5]]}}))
+            events.append({"moeatlas": {"route": {"i": 0, "phase": "gen", "e": [[9]]}}})
+        else:
+            events += [self.chunk({"content": w if i == 0 else " " + w}) for i, w in enumerate(words)]
         if "FILL" in last:
             timings = {"cache_n": 0, "prompt_n": n_ctx - len(words), "prompt_ms": 100.0,
                        "predicted_n": len(words), "predicted_ms": 120.0, "predicted_per_second": 100.0}

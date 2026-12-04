@@ -42,6 +42,10 @@ const S = {
 };
 const live = new WeakMap();       // assistant message -> {phase, progress} while it streams
 const refs = new WeakMap();       // message -> its DOM parts
+// Expert usage (web/chat-experts.js, docs/chat-expert-events.md): kept for the open page only.
+const XP = window.ChatExperts || null;
+const xstats = new WeakMap();     // assistant message -> ExpertStats of its answer
+const xpanels = new Map();        // "columns:index" -> ExpertPanel (survives re-renders)
 const dirty = new Set();          // messages waiting for a repaint
 let frame = 0;
 
@@ -979,7 +983,7 @@ function renderColumns() {
            el("span", { class: "col-label", text: label + state, title: path || null })),
         el("div", { class: "meter-wrap" }, meter, el("span", { class: "meter-text muted small" }))),
       el("p", { class: "ctx-note note warn", role: "status", hidden: true }),
-      list);
+      list, xpRoot(c, i));
   });
   box.replaceChildren(...cols);
   box.setAttribute("data-conv", c.id);
@@ -1006,6 +1010,24 @@ function renderColumns() {
   }
   renderMeters();
 }
+
+// ---------------------------------------------------------------- expert usage
+// One panel per column shows the column's latest answer (web/chat-experts.js).
+function xpRoot(c, i) {
+  if (!XP) return null;
+  const key = `${c.cols.length}:${i}`;
+  let p = xpanels.get(key);
+  if (!p) {
+    p = new XP.ExpertPanel({ label: c.compare ? "model " + "AB"[i] : "", collapsible: true });
+    xpanels.set(key, p);
+  }
+  const msgs = c.cols[i].messages;
+  let last = null;
+  for (let k = msgs.length - 1; k >= 0 && !last; k--) if (msgs[k].role === "assistant") last = msgs[k];
+  p.show(last ? xstats.get(last) || null : null);
+  return p.root;
+}
+function xpQueue() { xpanels.forEach((p) => p.queue()); }
 
 // ---------------------------------------------------------------- sidebar
 let rebuildingSidebar = false;   // the old rename box leaves the page: its blur is not a "done"
@@ -1140,6 +1162,7 @@ async function generate(c, cols, checked) {
     const msg = { role: "assistant", content: "", reasoning: "", model: path, label: modelLabel(path), pending: true, at: Date.now() };
     c.cols[i].messages.push(msg);
     live.set(msg, { phase: undefined, progress: null });
+    if (XP) xstats.set(msg, new XP.ExpertStats());
     return { msg, ctrl: new AbortController(), body: { path, messages: history, params } };
   });
   S.gen = { conv: c.id, ctrls: jobs.map((j) => j.ctrl) };
@@ -1200,11 +1223,18 @@ async function streamAnswer(job) {
   } finally {
     delete msg.pending;
     live.delete(msg);
+    const xs = xstats.get(msg);
+    if (xs && !xs.ended) { xs.end(null); xpQueue(); }
     queueRender(msg);
   }
 }
 function onEvent(msg, ev) {
   if (!ev || typeof ev !== "object") return false;
+  if (XP && XP.isRouteEvent(ev)) {
+    const xs = xstats.get(msg);
+    if (xs) { xs.feed(ev); xpQueue(); }
+    return false;
+  }
   const lv = live.get(msg) || {};
   if (typeof ev.delta === "string") { msg.content += ev.delta; lv.phase = "answer"; }
   else if (typeof ev.reasoning === "string") { msg.reasoning = (msg.reasoning || "") + ev.reasoning; if (lv.phase !== "answer") lv.phase = "thinking"; }
@@ -1212,6 +1242,8 @@ function onEvent(msg, ev) {
   else if (typeof ev.status === "string") { lv.phase = ev.status; }
   else if (ev.done && typeof ev.done === "object") {
     msg.stats = cleanStats(ev.done);
+    const xs = xstats.get(msg);
+    if (xs) { xs.end(ev.done.experts); xpQueue(); }
     queueRender(msg);
     return true;
   }

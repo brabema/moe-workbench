@@ -27,7 +27,7 @@ import threading
 import time
 from collections import deque
 
-from . import evaluate, gguf_reader, routing, sources
+from . import evaluate, expert_events, gguf_reader, routing, sources
 from .procutil import total_ram
 from .routing import RoutingError
 
@@ -502,6 +502,7 @@ class _Server:
         self.load_seconds = None
         self.last_used = time.monotonic()
         self.elapsed = 0.0              # seconds spent loading so far
+        self.routing = None             # did the last answer report expert routing (None: no answer yet)
         self.server_ctx = None          # n_ctx reported by llama-server's /props
 
     @property
@@ -510,7 +511,7 @@ class _Server:
 
     def info(self, now):
         out = {"path": self.path, "label": self.label, "state": self.state, "n_ctx": self.ctx,
-               "threads": self.threads, "size": self.size, "busy": self.active > 0}
+               "threads": self.threads, "size": self.size, "busy": self.active > 0, "routing": self.routing}
         if self.state == "loading":
             out["elapsed"] = round(self.elapsed, 1)
         else:
@@ -819,7 +820,10 @@ class ChatManager:
         while the same model answers: its llama-server has one slot),
         {"status": "prompt"} when the request goes out, {"progress": {"done", "total", "cached"}}
         while llama-server reads the prompt, {"reasoning": text} (only when params["reasoning"])
-        and {"delta": text} pieces. Returns the summary (tokens, ttft, tps, finish, context use).
+        and {"delta": text} pieces, plus the expert-routing events of an engine that reports them
+        (docs/chat-expert-events.md: experts_meta, route, route_sum, route_note; checked by
+        expert_events.RouteFilter). Returns the summary (tokens, ttft, tps, finish, context use,
+        "experts": the routing summary or None).
         ChatCancelled when cancel (a threading.Event) is set or on_delta raises it; ChatError
         with code "context" when the history does not fit into the context window."""
         cancel = cancel or threading.Event()
@@ -878,7 +882,7 @@ class ChatManager:
                 if cancel.is_set():
                     _abort(held["sock"])
         st = {"finish": None, "timings": None, "chunks": 0, "t_first": None, "hidden": 0, "ended": False,
-              "progress": None}
+              "progress": None, "route": expert_events.RouteFilter()}
         t0 = time.perf_counter()
         try:
             try:
@@ -940,6 +944,9 @@ class ChatManager:
     def _event(obj, st, params, on_delta):
         if isinstance(obj.get("timings"), dict):
             st["timings"] = obj["timings"]
+        if "moeatlas" in obj:                   # expert routing (docs/chat-expert-events.md)
+            for ev in st["route"].feed(obj["moeatlas"]):
+                on_delta(ev)
         pp = obj.get("prompt_progress")
         if isinstance(pp, dict):
             prog = {"done": _num(pp.get("processed")), "total": _num(pp.get("total")), "cached": _num(pp.get("cache"))}
@@ -990,6 +997,8 @@ class ChatManager:
                "context_full": bool(st["finish"] == "length" and used is not None and used >= e.ctx - 1)}
         if st["hidden"]:
             out["reasoning_hidden"] = st["hidden"]
+        out["experts"] = st["route"].summary()
+        e.routing = st["route"].reported
         return out
 
     def _lost(self, e, timed_out):
