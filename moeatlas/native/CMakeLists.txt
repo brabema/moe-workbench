@@ -1,0 +1,68 @@
+cmake_minimum_required(VERSION 3.21)
+project(moeatlas_stream_chat LANGUAGES C CXX)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Build this executable on Linux or inside WSL2 for the demand-paged GGUF mount.")
+endif()
+
+set(LLAMA_SOURCE_DIR "" CACHE PATH "Path to the pinned ggml-org/llama.cpp checkout")
+set(llama_revision "59b716523f1ba73be12a9f0f51eb4c072b7fa523")
+if(NOT EXISTS "${LLAMA_SOURCE_DIR}/src/llama-mmap.cpp")
+    message(FATAL_ERROR "Set LLAMA_SOURCE_DIR to ggml-org/llama.cpp at ${llama_revision}.")
+endif()
+find_package(Git REQUIRED)
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -C "${LLAMA_SOURCE_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE actual_revision OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE git_status
+)
+if(NOT git_status EQUAL 0 OR NOT actual_revision STREQUAL llama_revision)
+    message(FATAL_ERROR "The stream runner requires llama.cpp revision ${llama_revision} (found ${actual_revision}).")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE ON CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+set(GGML_RPC OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LLAMA_SUBPROCESS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${LLAMA_SOURCE_DIR}" llama EXCLUDE_FROM_ALL)
+
+# Compile the mmap implementation without eager page population or sequential read-ahead.
+# Leave the user's upstream checkout intact.
+file(READ "${LLAMA_SOURCE_DIR}/src/llama-mmap.cpp" mmap_source)
+string(FIND "${mmap_source}" "if (numa) { prefetch = 0; }" prefetch_line)
+string(FIND "${mmap_source}" "POSIX_FADV_SEQUENTIAL" sequential_hint)
+if(prefetch_line EQUAL -1 OR sequential_hint EQUAL -1)
+    message(FATAL_ERROR "The upstream mmap source does not match the demand-paged build.")
+endif()
+string(REPLACE "if (numa) { prefetch = 0; }" "GGML_UNUSED(numa);\n        prefetch = 0;" mmap_source "${mmap_source}")
+string(REPLACE "POSIX_FADV_SEQUENTIAL" "POSIX_FADV_RANDOM" mmap_source "${mmap_source}")
+string(REPLACE "if (numa) {\n            if (posix_madvise(addr, file->size(), POSIX_MADV_RANDOM))" "{\n            if (posix_madvise(addr, file->size(), POSIX_MADV_RANDOM))" mmap_source "${mmap_source}")
+set(mmap_path "${CMAKE_CURRENT_BINARY_DIR}/llama-mmap-demand.cpp")
+file(GENERATE OUTPUT "${mmap_path}" CONTENT "${mmap_source}")
+set_source_files_properties("${mmap_path}" PROPERTIES GENERATED TRUE)
+get_target_property(llama_sources llama SOURCES)
+list(FIND llama_sources llama-mmap.cpp mmap_index)
+if(mmap_index EQUAL -1)
+    message(FATAL_ERROR "The upstream llama target does not contain its mmap implementation.")
+endif()
+list(REMOVE_AT llama_sources ${mmap_index})
+set_property(TARGET llama PROPERTY SOURCES "${llama_sources}")
+target_sources(llama PRIVATE "${mmap_path}")
+target_include_directories(llama PRIVATE "${LLAMA_SOURCE_DIR}/src")
+
+add_executable(moeatlas-stream-chat stream_chat.cpp)
+target_link_libraries(moeatlas-stream-chat PRIVATE llama-common)
+target_compile_features(moeatlas-stream-chat PRIVATE cxx_std_17)

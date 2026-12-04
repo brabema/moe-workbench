@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoE Atlas · chat</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat.css">
+</head>
+<body class="chat-page">
+<a class="skip" href="#input">Skip to the message box</a>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>MoE Atlas · Chat</h1><p class="sub">Talk to a local model: the original GGUF or a pruned export</p></div></div>
+  <nav aria-label="Pages"><a class="nav-link" href="stream-chat.html">Streamed chat</a><a class="nav-link" href="index.html">← Back to the atlas</a></nav>
+</header>
+<div id="error" class="error" role="alert" hidden></div>
+
+<div class="chat-shell">
+  <aside class="conv-side panel" aria-labelledby="conv-title">
+    <div class="side-head"><h2 id="conv-title">Conversations</h2><button id="new-conv" type="button" class="primary small-btn">New conversation</button></div>
+    <ul id="conv-list" class="conv-list"></ul>
+    <div class="side-foot">
+      <p class="muted small">Current conversation:</p>
+      <div class="tool-row"><button id="export-md" type="button" class="small-btn">Export Markdown</button><button id="export-json" type="button" class="small-btn">Export JSON</button></div>
+      <p class="muted small">Conversations are kept in this browser only.</p>
+      <p id="store-msg" class="muted small" role="status"></p>
+    </div>
+  </aside>
+
+  <main class="chat-main" id="main">
+    <section class="panel models" aria-labelledby="models-title">
+      <div class="panel-head"><h2 id="models-title">Models</h2><span id="engine" class="muted small"></span></div>
+      <div id="model-rows" class="model-rows"></div>
+      <div class="tool-row models-foot">
+        <label class="check"><input id="compare" type="checkbox"><span>Compare with a second model</span></label>
+        <span id="mem" class="muted small"></span>
+        <button id="unload-all" type="button" class="secondary small-btn" hidden>Unload all</button>
+      </div>
+      <div id="events" class="note ok events" role="status" hidden></div>
+      <p id="busy" class="note warn" role="status" hidden></p>
+    </section>
+
+    <details class="panel settings" id="settings">
+      <summary><span class="sum-title">Settings</span> <span id="settings-sum" class="muted small"></span></summary>
+      <label for="system" class="field-label">System prompt (this conversation)</label>
+      <textarea id="system" rows="3" spellcheck="true" placeholder="Optional instructions for the model, e.g. “Answer briefly.”"></textarea>
+      <div class="tool-row settings-row">
+        <label for="temperature">Temperature</label><input id="temperature" type="number" min="0" max="2" step="0.05" inputmode="decimal">
+        <label for="top-p">Top-p</label><input id="top-p" type="number" min="0" max="1" step="0.01" inputmode="decimal">
+        <label for="max-tokens">Max tokens</label><input id="max-tokens" type="number" min="1" max="8192" step="1" inputmode="numeric">
+      </div>
+      <div class="tool-row settings-row">
+        <label class="check"><input id="reasoning" type="checkbox"><span>Show reasoning (thinking models think first; slower)</span></label>
+        <label class="check" id="parallel-wrap" hidden><input id="parallel" type="checkbox"><span>Compare: generate both answers at once (faster overall; the speed numbers are then not comparable)</span></label>
+      </div>
+      <p id="settings-msg" class="muted small" role="status"></p>
+    </details>
+
+    <section id="columns" class="columns" aria-label="Conversation"></section>
+
+    <form id="composer" class="composer panel" aria-label="Write a message">
+      <label for="input" class="sr-only">Message</label>
+      <textarea id="input" rows="3" spellcheck="true" placeholder="Write a message. Enter sends, Shift+Enter starts a new line." aria-describedby="input-info"></textarea>
+      <div class="composer-row">
+        <span id="input-info" class="muted small"></span>
+        <button id="regen" type="button">Regenerate</button>
+        <button id="stop" type="button" class="danger" hidden>Stop</button>
+        <button id="send" type="submit" class="primary">Send</button>
+      </div>
+    </form>
+    <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+  </main>
+</div>
+<script src="chat.js"></script>
+</body>
+</html>

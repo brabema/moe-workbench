@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoE Atlas · Streamed chat</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat.css">
+</head>
+<body class="chat-page">
+<a class="skip" href="#input">Skip to the message box</a>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>MoE Atlas · Streamed chat</h1><p class="sub">Read remote GGUF weights on demand and see the experts selected during inference.</p></div></div>
+  <nav aria-label="Pages"><a class="nav-link" href="chat.html">Local chat</a><a class="nav-link" href="index.html">Model atlas</a></nav>
+</header>
+<div id="error" class="error" role="alert" hidden></div>
+
+<div class="chat-shell">
+  <aside class="conv-side panel" aria-labelledby="experts-title">
+    <h2 id="experts-title">Expert selections</h2>
+    <p id="experts-summary" class="muted small">Expert selections will appear as the model processes your prompt.</p>
+    <div id="layer-controls" hidden>
+      <label for="layer" class="field-label">Layer</label>
+      <select id="layer" class="pick"></select>
+    </div>
+    <div id="expert-table" class="conv-list" hidden>
+      <table aria-label="Expert selection counts">
+        <thead><tr><th scope="col">Expert</th><th scope="col" class="num">Prompt</th><th scope="col" class="num">Generated</th></tr></thead>
+        <tbody id="expert-rows"></tbody>
+      </table>
+    </div>
+  </aside>
+
+  <main class="chat-main">
+    <section class="panel" aria-labelledby="source-title">
+      <div class="panel-head"><h2 id="source-title">GGUF source</h2></div>
+      <label for="source" class="sr-only">Hugging Face GGUF source</label>
+      <input id="source" class="custom-path" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="Hugging Face GGUF file or variant folder" disabled>
+      <p id="transfer" class="muted small" hidden></p>
+    </section>
+
+    <details class="panel settings">
+      <summary>Limits</summary>
+      <div class="tool-row settings-row">
+        <label for="n-ctx">Context tokens</label><input id="n-ctx" type="number" min="512" step="1" inputmode="numeric" disabled>
+        <label for="max-tokens">Reply tokens</label><input id="max-tokens" type="number" min="1" step="1" inputmode="numeric" disabled>
+        <label for="download-gib">Download limit (GiB)</label><input id="download-gib" type="number" min="1" step="1" inputmode="numeric" disabled>
+      </div>
+    </details>
+
+    <section class="panel" aria-labelledby="saved-chats-title">
+      <div class="panel-head"><h2 id="saved-chats-title"><label for="saved-chats">Saved chats</label></h2><button id="new-chat" class="small-btn" type="button" disabled>New chat</button></div>
+      <select id="saved-chats" class="pick" aria-describedby="archive-status" disabled><option value="" disabled selected>No saved chat selected</option></select>
+      <p id="archive-status" class="muted small" role="status" hidden></p>
+    </section>
+
+    <section class="col" aria-label="Conversation">
+      <div id="messages" class="msgs" tabindex="0">
+        <p id="empty" class="empty muted">Write a message to start the model and measure expert selections.</p>
+      </div>
+    </section>
+
+    <form id="composer" class="composer panel" aria-label="Write a message">
+      <label for="input" class="sr-only">Message</label>
+      <textarea id="input" rows="3" spellcheck="true" placeholder="Write a message" disabled></textarea>
+      <div class="composer-row">
+        <span id="input-info" class="muted small" role="status">Checking the streamed runtime…</span>
+        <button id="stop" class="danger" type="button" hidden>Stop</button>
+        <button id="send" class="primary" type="submit" disabled>Send</button>
+      </div>
+    </form>
+  </main>
+</div>
+<script src="stream-chat.js"></script>
+</body>
+</html>

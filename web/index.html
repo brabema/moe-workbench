@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoE Atlas · explorer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>MoE Atlas</h1><p class="sub">MoE model explorer · step 5: imatrix import, virtual pruning and pruning curve</p></div></div>
+  <nav aria-label="Pages"><a href="chat.html" style="color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap">Chat with a model →</a></nav>
+</header>
+
+<section class="source">
+  <label for="preset">Source</label>
+  <select id="preset"></select>
+  <input id="src" type="text" spellcheck="false" autocomplete="off" aria-label="Source: Hugging Face repo or local .gguf path" placeholder="zai-org/GLM-5.3 · unsloth/GLM-5.3-GGUF/UD-IQ1_S · C:\...\model.gguf">
+  <button id="load" type="button" class="primary">Load</button>
+  <button id="reload" type="button" class="secondary" title="Re-read the headers, bypassing the cache">Re-read</button>
+</section>
+<div id="status" class="status" role="status" aria-live="polite" hidden><div id="status-bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Load progress"><div id="status-fill"></div></div><span id="status-text"></span></div>
+<div id="error" class="error" role="alert" hidden></div>
+
+<main id="main" hidden>
+  <section class="cards" id="cards"></section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Where the model goes</h2>
+      <div class="seg-toggle" role="group" aria-label="Where the model goes"><button id="by-params" type="button" class="on" aria-pressed="true">params</button><button id="by-bytes" type="button" aria-pressed="false">bytes</button></div></div>
+    <div id="catbar" class="catbar"></div>
+    <div id="catlegend" class="legend"></div>
+  </section>
+
+  <section class="panel" id="meas-panel" aria-labelledby="meas-title" hidden>
+    <div class="panel-head"><h2 id="meas-title">Expert usage measurement</h2><span class="muted small" id="meas-engine"></span></div>
+    <p class="muted small meas-intro">Run texts typical of your task (questions, answers, code, chats) through the model: for every layer we measure how often and how strongly each expert is used. The measurement runs locally with LM Studio's llama.cpp engine; the texts are not stored, only the statistics.</p>
+    <label for="meas-text" class="meas-label">Measurement texts</label>
+    <textarea id="meas-text" rows="6" spellcheck="false" aria-describedby="meas-count" placeholder="Paste the texts here. Separate several texts with a line containing only ---."></textarea>
+    <div class="tool-row meas-row">
+      <button id="meas-files-btn" type="button">Add files…</button>
+      <input id="meas-files" type="file" multiple tabindex="-1" hidden accept=".txt,.md,.markdown,.py,.js,.ts,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.html,.css,.sql,.sh,.json,.jsonl,.csv,.tsv,.xml,.yaml,.yml,.tex,.log,text/*">
+      <span id="meas-filelist" class="chips"></span>
+      <span id="meas-file-msg" class="small err-text" role="status"></span>
+    </div>
+    <div class="tool-row meas-row">
+      <span id="meas-count" class="muted small"></span>
+      <label class="check"><input id="meas-reap" type="checkbox" checked><span>REAP data too (size of the experts' outputs)</span></label>
+      <button id="meas-go" type="button" class="primary" aria-describedby="meas-why">Start measurement</button>
+      <button id="meas-cancel" type="button" hidden>Cancel</button>
+    </div>
+    <p id="meas-notice" class="note ok" role="status" hidden></p>
+    <p id="meas-why" class="muted small"></p>
+    <div id="meas-status" class="status ex-status" role="status" hidden><div id="meas-bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Measurement progress"><div id="meas-fill"></div></div><span id="meas-msg"></span></div>
+    <div id="meas-error" class="error" role="alert" hidden></div>
+    <div id="imx-box" class="imx-box" role="group" aria-labelledby="imx-title">
+      <h3 id="imx-title">Measurement from an imatrix file</h3>
+      <p class="muted small">Makers of quantized GGUFs measure an imatrix with a general calibration text. It tells how often the router chose each expert, without downloading or running the model. It is not a measurement of your task, but a good starting point.</p>
+      <div class="tool-row meas-row">
+        <button id="imx-auto" type="button" aria-describedby="imx-auto-info">Load the quantizer's imatrix</button>
+        <span id="imx-auto-info" class="muted small"></span>
+      </div>
+      <div class="tool-row meas-row">
+        <label for="imx-src">File or link</label>
+        <input id="imx-src" type="text" spellcheck="false" autocomplete="off" aria-describedby="imx-why" placeholder="C:\...\imatrix.gguf or https://huggingface.co/…/resolve/main/imatrix.gguf">
+        <button id="imx-go" type="button" aria-describedby="imx-why">Load</button>
+      </div>
+      <div class="tool-row meas-row">
+        <label class="check"><input id="imx-act" type="checkbox"><span id="imx-act-label">activity too (ffn_down in_sum2; about 2 MB per layer for a remote file)</span></label>
+        <button id="imx-cancel" type="button" hidden>Cancel</button>
+      </div>
+      <p id="imx-notice" class="note ok" role="status" hidden></p>
+      <p id="imx-why" class="muted small"></p>
+      <div id="imx-status" class="status ex-status" role="status" hidden><div id="imx-bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="imatrix loading progress"><div id="imx-fill"></div></div><span id="imx-msg"></span></div>
+      <div id="imx-error" class="error" role="alert" hidden></div>
+    </div>
+    <p id="meas-none" class="muted small" hidden></p>
+    <div id="meas-result" hidden>
+      <div class="experts-head"><h3>Heatmap</h3>
+        <div class="seg-toggle" role="group" aria-label="Metric"><button id="mm-reap" type="button" aria-pressed="false">REAP</button><button id="mm-freq" type="button" aria-pressed="false">Frequency</button><button id="mm-weight" type="button" aria-pressed="false">Weight</button><button id="mm-act" type="button" aria-pressed="false">Activity</button></div></div>
+      <p id="meas-summary" class="small"></p>
+      <p id="meas-warn" class="note warn" hidden></p>
+      <p id="meas-note" class="note ok" hidden></p>
+      <p id="meas-metric-note" class="muted small"></p>
+      <div id="meas-heat-wrap" class="heat-wrap"><canvas id="meas-canvas" role="img" aria-label="Heatmap: rows are layers, columns are experts. Click a row to open the layer."></canvas></div>
+      <div id="meas-legend" class="legend"></div>
+      <div class="tool-row meas-row"><button id="meas-csv" type="button">Save measurement (CSV)</button></div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="panel layers">
+      <div class="panel-head"><h2>Layers</h2><span class="muted" id="layer-count"></span></div>
+      <div id="layer-list" class="layer-list"></div>
+    </div>
+    <div class="panel detail">
+      <div id="detail-empty" class="muted">Pick a layer from the list.</div>
+      <div id="detail" hidden>
+        <div class="panel-head"><h2 id="d-title"></h2><span class="muted" id="d-sub"></span></div>
+        <div id="d-stats" class="mini-cards"></div>
+        <div id="d-experts-wrap">
+          <div class="experts-head"><h3>Experts</h3>
+            <div id="mode-toggle" class="seg-toggle" role="group" aria-label="Grid mode"><button id="mode-inspect" type="button" class="on" aria-pressed="true">Inspect</button><button id="mode-prune" type="button" aria-pressed="false">Prune</button></div></div>
+          <p id="d-hint" class="muted small">Hover an expert for details, click (or press Enter) to pin; with the keyboard, move with the arrow keys. After a measurement the colours show the measured usage (see the legend).</p>
+          <p id="d-plan-note" class="small plan-note" hidden></p>
+          <div id="d-grid" class="grid" role="group" aria-label="Experts"></div>
+          <p id="d-heat" class="legend heat-legend" hidden></p>
+          <div id="d-expert" class="expert-info" hidden></div>
+        </div>
+        <h3>Tensors</h3>
+        <div class="table-wrap"><table id="d-table"><thead><tr>
+          <th>Name</th><th>Category</th><th>Type</th><th>Shape</th><th class="num">Params</th><th class="num">Size</th><th>File</th></tr></thead><tbody></tbody></table></div>
+        <p id="d-hidden-note" class="muted small"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="plan-panel" aria-labelledby="plan-title" hidden>
+    <div class="panel-head"><h2 id="plan-title" tabindex="-1">Pruning plan</h2><span class="muted" id="plan-count"></span></div>
+    <div id="plan-cards" class="mini-cards"></div>
+    <div id="plan-check"></div>
+    <h3>Per layer</h3>
+    <div id="plan-layers" class="chips"></div>
+    <h3>Tools</h3>
+    <div class="tools">
+      <div class="tool-row">
+        <label for="pt-sugg-k">Measured suggestion, keep / layer</label>
+        <input id="pt-sugg-k" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" aria-describedby="pt-sugg-cov">
+        <label for="pt-sugg-metric">metric</label>
+        <select id="pt-sugg-metric"><option value="reap">REAP</option><option value="freq">Frequency</option><option value="weight">Weight</option><option value="act">Activity</option></select>
+        <button id="pt-sugg" type="button">Apply suggestion</button>
+        <span id="pt-sugg-cov" class="muted small"></span>
+      </div>
+      <div class="tool-row">
+        <button id="pt-copy" type="button">Copy marks to all layers</button>
+        <button id="pt-clear-layer" type="button">Clear marks</button>
+        <button id="pt-clear-all" type="button">Clear all marks</button>
+      </div>
+      <div class="tool-row">
+        <label for="pt-range">Range</label>
+        <input id="pt-range" type="text" spellcheck="false" autocomplete="off" placeholder="48-63">
+        <button id="pt-range-layer" type="button">Mark in this layer</button>
+        <button id="pt-range-all" type="button">Mark in all layers</button>
+      </div>
+      <div class="tool-row">
+        <label for="pt-rand-n">Random, per layer</label>
+        <input id="pt-rand-n" type="text" inputmode="numeric" spellcheck="false" autocomplete="off">
+        <label for="pt-seed">seed</label>
+        <input id="pt-seed" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="1">
+        <button id="pt-rand" type="button">Random marks (for testing)</button>
+      </div>
+      <div class="tool-row">
+        <button id="pt-save" type="button">Save plan</button>
+        <button id="pt-load" type="button">Load plan…</button>
+        <input id="pt-file" type="file" accept=".json,application/json" tabindex="-1" hidden>
+      </div>
+      <p id="plan-msg" class="plan-msg small" role="status"></p>
+    </div>
+    <h3>Export to GGUF</h3>
+    <div class="export">
+      <div class="tool-row">
+        <label for="ex-name">Name</label>
+        <input id="ex-name" type="text" spellcheck="false" autocomplete="off" maxlength="90" aria-describedby="ex-why">
+        <label class="check"><input id="ex-overwrite" type="checkbox"><span>overwrite if it exists</span></label>
+        <label class="check"><input id="ex-full" type="checkbox"><span id="ex-full-label">full copy (test, empty plan only)</span></label>
+        <button id="ex-go" type="button" class="primary" aria-describedby="ex-why">Export</button>
+      </div>
+      <p id="ex-why" class="muted small"></p>
+      <div id="ex-status" class="status ex-status" hidden><div id="ex-bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Export progress"><div id="ex-fill"></div></div><span id="ex-text"></span></div>
+      <div id="ex-error" class="error" role="alert" hidden></div>
+      <div id="ex-result" class="ex-result" role="status" hidden></div>
+    </div>
+  </section>
+
+  <section class="panel" id="eval-panel" aria-labelledby="ev-title" hidden>
+    <div class="panel-head"><h2 id="ev-title">Verification</h2><span class="muted small" id="ev-engine"></span></div>
+    <p class="muted small meas-intro">The same texts and prompts run on the original and on the pruned model(s), and quality and speed are compared. It runs locally with LM Studio's engine; the models are loaded one after the other, never at the same time.</p>
+    <p class="note ok ev-scope">In this step single-file models that fit in this machine's memory can be compared (OLMoE trial). This is not enough for GLM-5.3 yet.</p>
+    <div class="experts-head"><h3 id="ev-cands-title">Models to compare (at most 4)</h3><button id="ev-refresh" type="button" class="small-btn">Refresh list</button></div>
+    <div id="ev-cands" class="ev-cands" role="group" aria-labelledby="ev-cands-title"></div>
+    <label for="ev-text" class="meas-label ev-gap">Evaluation texts (from your task)</label>
+    <textarea id="ev-text" rows="5" spellcheck="false" aria-describedby="ev-text-hint ev-count" placeholder="Paste the evaluation texts here. Separate several texts with a line containing only ---."></textarea>
+    <p id="ev-text-hint" class="muted small">Prefer new but similar texts: on the texts used for the measurement a pruned model looks better than it is.</p>
+    <div class="tool-row meas-row">
+      <button id="ev-files-btn" type="button">Add files…</button>
+      <input id="ev-files" type="file" multiple tabindex="-1" hidden accept=".txt,.md,.markdown,.py,.js,.ts,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.html,.css,.sql,.sh,.json,.jsonl,.csv,.tsv,.xml,.yaml,.yml,.tex,.log,text/*">
+      <span id="ev-filelist" class="chips"></span>
+      <span id="ev-file-msg" class="small err-text" role="status"></span>
+    </div>
+    <div class="tool-row meas-row"><label class="check"><input id="ev-control" type="checkbox" checked><span>Include general control texts in English to measure how pruning affects other tasks</span></label></div>
+    <label for="ev-prompts" class="meas-label ev-gap">Your own prompts (optional)</label>
+    <textarea id="ev-prompts" rows="5" spellcheck="false" placeholder="What is 17 * 23? Write only the number.&#10;=&gt; 391&#10;---&#10;Next prompt…&#10;&#10;Separate prompts with a line containing only ---; a line starting with =&gt; is an expected word or phrase."></textarea>
+    <div class="tool-row meas-row">
+      <button id="ev-samples" type="button">Insert examples</button>
+      <label for="ev-max">Answer length (tokens)</label>
+      <input id="ev-max" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="200">
+      <label class="check"><input id="ev-rerun" type="checkbox"><span>measure earlier results again</span></label>
+    </div>
+    <div class="tool-row meas-row">
+      <span id="ev-count" class="muted small"></span>
+      <button id="ev-go" type="button" class="primary" aria-describedby="ev-why">Start verification</button>
+      <button id="ev-cancel" type="button" hidden>Cancel</button>
+    </div>
+    <p id="ev-notice" class="note ok" role="status" hidden></p>
+    <p id="ev-why" class="muted small"></p>
+    <div id="ev-status" class="status ex-status" role="status" hidden><div id="ev-bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Verification progress"><div id="ev-fill"></div></div><span id="ev-msg"></span></div>
+    <div id="ev-error" class="error" role="alert" hidden></div>
+    <p id="ev-none" class="muted small" hidden></p>
+    <div id="ev-result" hidden>
+      <h3>Result</h3>
+      <p id="ev-summary" class="small"></p>
+      <div id="ev-notes"></div>
+      <div class="table-wrap ev-wrap"><table id="ev-table" class="ev-table"></table></div>
+      <div id="ev-worst"></div>
+      <p class="muted small ev-key">How to read: the Task and Control columns are the change of perplexity from the original (lower is better; a few % can already be noticeable). Agreement 100% and KL 0 mean the same behaviour as the original. The ≈ sign and a faded number: the difference is within the measurement noise. CPU speed means a real difference only when the gap is large. A “correct” answer only means that the expected words occur in it: read the answers too.</p>
+      <div id="ev-answers-wrap"><h3>Answers side by side</h3>
+        <div class="table-wrap ev-wrap"><table id="ev-answers" class="ev-table ev-ans-table"></table></div></div>
+      <div class="tool-row meas-row"><button id="ev-json" type="button">Save result (JSON)</button></div>
+    </div>
+  </section>
+
+  <section class="panel" id="curve-panel" aria-labelledby="cv-title" hidden>
+    <div class="panel-head"><h2 id="cv-title">Pruning curve</h2>
+      <div class="tool-row">
+        <button id="cv-load" type="button" class="small-btn">Load results.json…</button>
+        <input id="cv-file" type="file" accept=".json,application/json" tabindex="-1" hidden>
+        <button id="cv-clear" type="button" class="small-btn" hidden>Remove</button>
+        <button id="cv-table-btn" type="button" class="small-btn" aria-pressed="false" aria-controls="cv-table-wrap" hidden>Table</button>
+      </div></div>
+    <p class="muted small meas-intro">How the model degrades as fewer experts are kept per layer. KL divergence shows how far the next-token distribution moves from the original (lower is better). Top-1 agreement shows at what share of positions it picks the same token (higher is better). The data comes from a results.json that python -m moeatlas curve makes from llama-perplexity logs (run on any machine), and from the app's own verification (the local verification series).</p>
+    <p id="cv-msg" class="small" role="status"></p>
+    <p id="cv-empty" class="muted small"></p>
+    <div id="cv-body" hidden>
+      <p id="cv-settings" class="small"></p>
+      <div id="cv-notes"></div>
+      <div class="cv-charts">
+        <figure class="cv-fig"><figcaption>Mean KL divergence</figcaption><svg id="cv-kld" role="img" aria-label="Mean KL divergence against the number of experts kept, on a log scale. The numbers are available with the Table button."></svg></figure>
+        <figure class="cv-fig"><figcaption>Top-1 agreement (%)</figcaption><svg id="cv-top1" role="img" aria-label="Top-1 agreement in percent against the number of experts kept. The numbers are available with the Table button."></svg></figure>
+      </div>
+      <div id="cv-legend" class="legend cv-legend"></div>
+      <div id="cv-table-wrap" class="table-wrap cv-table-wrap" hidden><table id="cv-table" class="ev-table"></table></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Tensors outside layers</h2></div>
+    <div class="table-wrap"><table id="g-table"><thead><tr>
+      <th>Name</th><th>Category</th><th>Type</th><th>Shape</th><th class="num">Params</th><th class="num">Size</th><th>File</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Files</h2><span class="muted" id="files-note"></span></div>
+    <div id="files" class="files"></div>
+  </section>
+</main>
+<div id="tip" class="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

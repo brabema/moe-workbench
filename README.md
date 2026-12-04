@@ -1,36 +1,8 @@
-# moe-workbench
+# MoE Atlas
 
-**[Magyar](#magyar) · [English](#english)**
+*Map every layer, expert and byte of a Mixture-of-Experts model, then cut it down to size.*
 
----
-
-## Magyar
-
-Nyílt forráskódú munkapad Mixture-of-Experts (MoE) nyelvi modellek vizsgálatához és karcsúsításához.
-A cél: a modell belső szerkezetének megjelenítése, a szakértők használatának mérése a saját
-feladatainkon, a felesleges szakértők kézi vagy automatikus törlése, és az eredmény exportálása
-GGUF-ként, ami LM Studióban vagy llama.cpp-ben futtatható.
-
-> **Állapot:** korai fejlesztés. Még nincs használható kiadás.
-
-### Tervezett funkciók
-
-- **Szerkezet megjelenítése letöltés nélkül:** Hugging Face-en tárolt safetensors és GGUF modellek
-  rétegei, útválasztói és szakértői, részleges (HTTP Range) letöltéssel.
-- **Szakértőhasználat mérése:** saját szövegeken vagy beszélgetésnaplókon futtatott mérés,
-  rétegenkénti hőtérképpel.
-- **Kézi szakértőtörlés:** kattintással megjelölhető és törölhető szakértők, metszési terv mentése.
-- **Export:** megmetszett GGUF-fájl írása, kvantált modelleknél is.
-- **LM Studio-bekötés:** a megmetszett modell betöltése és összehasonlító mérése.
-- **Később:** igény szerinti szakértőletöltés, feladatspecifikus gyógyító tanítás.
-
-Elsődleges célmodell a GLM-5.3 család, a tesztek kisebb MoE-modelleken futnak.
-
----
-
-## English
-
-An open-source workbench for inspecting and slimming down Mixture-of-Experts (MoE) language models.
+An open-source tool for mapping and slimming down Mixture-of-Experts (MoE) language models.
 Goal: visualize a model's internal structure, measure expert usage on your own tasks, delete
 unneeded experts manually or automatically, and export the result as a GGUF that runs in
 LM Studio or llama.cpp.
@@ -46,13 +18,45 @@ LM Studio or llama.cpp.
 - **Manual expert deletion:** click to mark and delete experts, save a pruning plan.
 - **Export:** write a pruned GGUF, including quantized models.
 - **LM Studio integration:** load the pruned model and benchmark it against the original.
-- **Later:** on-demand expert downloading, task-specific healing fine-tunes.
+- **Streamed chat:** fetch selected expert weight ranges and measure router selections during inference.
+- **Later:** task-specific healing fine-tunes.
 
 The primary target is the GLM-5.3 family; tests run on smaller MoE models.
 
+### Chat
+
+Start `python server.py`, open `http://127.0.0.1:8765/chat.html` (or the "Chat with a model"
+link on the main page), load a local GGUF (the original or a pruned export) and talk to it.
+Two models can be loaded side by side to compare their answers. The chat runs LM Studio's
+llama-server on the CPU; a model is unloaded after 15 minutes without use, and a measurement
+or verification unloads the chat models first. Conversations stay in the browser.
+
+### Streamed GGUF chat
+
+Open **Streamed chat** from the chat page to run a Hugging Face GGUF through the Linux or WSL
+CPU runner. The default source is the GLM-5.3 UD-IQ1_S variant. Setup and the pinned compute
+runtime are described in [Native stream runner](moeatlas/native/README.md).
+
+On Ubuntu, the file projection requires `fuse` and `python3-fusepy`. Set
+`MOEATLAS_STREAM_RUNTIME` to the built executable if it lives outside
+`~/.cache/moeatlas/stream-runtime/build/moeatlas-stream-chat`. In a WSL distro without `/etc/mtab`,
+start Atlas from the repository with `unshare -Ur -m -- python3 server.py --port 18765`.
+Then open `http://127.0.0.1:18765/stream-chat.html`.
+
+The loader pins the repository revision and exposes read-only virtual files over HTTP Range.
+It fetches weight blocks on access and applies a per-request download limit. The chat shows
+the router's selections as the input is processed and summarizes the decoded reply on completion.
+Cold GLM-5.3 requests can still transfer many gigabytes and take a long time. Each send replays
+the conversation.
+
+Streamed chat saves conversations and expert reports in the local SQLite database at
+`~/.local/share/moeatlas/streamed-chats.sqlite3` on Linux or WSL. Set `MOEATLAS_CHAT_DB`
+to choose a different database path. Open **Saved chats** to continue a conversation after a
+browser or server restart. **New chat** starts another conversation and keeps earlier chats.
+
 ---
 
-## Acknowledgements / Köszönet
+## Acknowledgements
 
 This project builds on ideas and methods from:
 
